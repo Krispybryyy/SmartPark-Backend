@@ -1,6 +1,8 @@
 import { Router } from "express";
 import { db } from "../prisma/db.js";
 import { requireAuth, requireRole } from "../middlewares/authMiddleware.js";
+import { predictOccupancy, PredictionError } from "../services/predictiveAnalyticsService.js";
+import { predictionQuerySchema } from "../validations/predictionValidation.js";
 
 export const adminParkingRoutes = Router();
 
@@ -483,3 +485,44 @@ adminParkingRoutes.get("/analytics", async (req, res, next) => {
     next(err);
   }
 });
+
+/**
+ * 5. GET /api/admin/parking/predict & /api/admin/parking/analytics/predict
+ * Admin Predictive Parking Analytics with complete source transparency & diagnostics
+ * Query Parameters:
+ * - targetDateTime: string (required ISO date string)
+ * - vehicleType: string ('ALL' | 'CAR' | 'MOTORCYCLE', default: 'ALL')
+ */
+adminParkingRoutes.get(["/predict", "/analytics/predict"], async (req, res, next) => {
+  try {
+    const validation = predictionQuerySchema.safeParse(req.query);
+    if (!validation.success) {
+      const issue = validation.error.issues[0];
+      const message = issue
+        ? `${issue.path.join(".")}: ${issue.message}`
+        : "Invalid prediction query parameters.";
+      return res.status(400).json({
+        success: false,
+        message,
+        errors: validation.error.issues,
+      });
+    }
+
+    const { targetDateTime, vehicleType } = validation.data;
+    const prediction = await predictOccupancy(targetDateTime, vehicleType);
+
+    return res.status(200).json({
+      success: true,
+      data: prediction,
+    });
+  } catch (err: any) {
+    if (err instanceof PredictionError) {
+      return res.status(err.statusCode).json({
+        success: false,
+        message: err.message,
+      });
+    }
+    next(err);
+  }
+});
+

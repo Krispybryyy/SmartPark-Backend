@@ -203,3 +203,25 @@ model Appeal {
   @@index([createdAt])
   @@map("appeal")
 }
+
+enum OccupancySource {
+  ACTUAL
+  SIMULATED
+}
+
+model ParkingOccupancySample {
+  id                  String          @id @default(cuid())
+  timestamp           DateTime        @db.Timestamptz(6)
+
+  carOccupancy        Int
+  motorcycleOccupancy Int
+
+  source              OccupancySource
+
+  createdAt           DateTime        @default(now())
+
+  @@unique([timestamp, source])
+  @@index([timestamp])
+  @@index([source, timestamp])
+  @@map("parking_occupancy_samples")
+}

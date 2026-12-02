@@ -14,7 +14,7 @@ import { studentRoutes } from "./routes/studentRoutes.js";
 import { errorHandler } from "./middlewares/errorHandler.js";
 import { db } from "./prisma/db.js";
 
-const app = express();
+export const app = express();
 
 // Trust proxy for accurate client IP behind reverse proxies (Nginx, Render, Cloudflare)
 app.set("trust proxy", 1);
@@ -99,4 +99,17 @@ function startServer() {
   process.on("SIGINT", () => gracefulShutdown("SIGINT"));
 }
 
-startServer();
+const argv1 = process.argv[1];
+const isDirectExecution =
+  !!argv1 &&
+  (argv1.endsWith("server.ts") ||
+    argv1.endsWith("server.js") ||
+    argv1.endsWith("server"));
+
+if (isDirectExecution && process.env.NODE_ENV !== "test") {
+  startServer();
+}
+
+export { startServer };
+
+

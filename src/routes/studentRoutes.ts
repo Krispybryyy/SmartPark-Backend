@@ -1,6 +1,8 @@
 import { Router } from "express";
 import { db } from "../prisma/db.js";
 import { requireAuth } from "../middlewares/authMiddleware.js";
+import { predictOccupancy, PredictionError } from "../services/predictiveAnalyticsService.js";
+import { predictionQuerySchema, toStudentPredictionData } from "../validations/predictionValidation.js";
 
 export const studentRoutes = Router();
 
@@ -192,3 +194,56 @@ studentRoutes.get(["/", "/overview", "/parking"], async (req, res, next) => {
     next(err);
   }
 });
+
+/**
+ * 3. GET /api/student/predict, /api/student/parking/predict, /api/parking/predict
+ * Predictive Parking Analytics for Students & Authenticated Users
+ * Query Parameters:
+ * - targetDateTime: string (required ISO date string)
+ * - vehicleType: string ('ALL' | 'CAR' | 'MOTORCYCLE', default: 'ALL')
+ */
+studentRoutes.get(["/predict", "/parking/predict"], async (req, res, next) => {
+  try {
+    const validation = predictionQuerySchema.safeParse(req.query);
+    if (!validation.success) {
+      const issue = validation.error.issues[0];
+      const message = issue
+        ? `${issue.path.join(".")}: ${issue.message}`
+        : "Invalid prediction query parameters.";
+      return res.status(400).json({
+        success: false,
+        message,
+        errors: validation.error.issues,
+      });
+    }
+
+    const { targetDateTime, vehicleType } = validation.data;
+    const prediction = await predictOccupancy(targetDateTime, vehicleType);
+
+    // If accessed via /api/parking/predict by an authorized administrator, support full analytics view
+    const isAdmin = req.user?.role === "ADMIN" || req.user?.role === "SUPER_ADMIN";
+    const wantsStudentView = req.query.view === "student";
+
+    if (isAdmin && !wantsStudentView && req.baseUrl === "/api/parking") {
+      return res.status(200).json({
+        success: true,
+        data: prediction,
+      });
+    }
+
+    // Default & Student response: sanitized, scoped, and privacy-preserving
+    return res.status(200).json({
+      success: true,
+      data: toStudentPredictionData(prediction),
+    });
+  } catch (err: any) {
+    if (err instanceof PredictionError) {
+      return res.status(err.statusCode).json({
+        success: false,
+        message: err.message,
+      });
+    }
+    next(err);
+  }
+});
+

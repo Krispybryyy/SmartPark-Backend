@@ -26,4 +26,5 @@ out/
 prisma/backups/
 *.dump
 *.sql
+!prisma/migrations/**/*.sql
 *.sqlite

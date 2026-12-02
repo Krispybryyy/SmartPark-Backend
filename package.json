@@ -10,6 +10,10 @@
     "prisma:generate": "prisma generate",
     "db:push": "prisma db push",
     "seed:admin": "tsx src/prisma/seedAdmin.ts",
+    "reconstruct:occupancy": "tsx src/scripts/reconstructOccupancySamples.ts",
+    "simulate:occupancy": "tsx src/scripts/generateSimulatedOccupancy.ts",
+    "test:predict": "tsx src/scripts/testPredictiveEngine.ts",
+    "test:api:predict": "tsx src/scripts/testPredictionApi.ts",
     "test": "echo \"Error: no test specified\" && exit 1"
   },
   "keywords": [],

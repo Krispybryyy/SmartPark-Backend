@@ -1,6 +1,10 @@
 import { Router } from "express";
 import { db } from "../prisma/db.js";
 import { requireAuth, requireRole } from "../middlewares/authMiddleware.js";
+import {
+  sendVehicleApprovalEmail,
+  sendVehicleRejectionEmail,
+} from "../utils/email.js";
 
 export const studentVehicleRoutes = Router();
 export const adminVehicleRoutes = Router();
@@ -95,14 +99,29 @@ studentVehicleRoutes.post("/", async (req, res, next) => {
     const userId = req.user!.id;
     const { type, plateNumber, brand, model, color, year, photo, claimGateVehicle } = req.body;
 
-    if (!type || !plateNumber || !brand || !model || !color || !year) {
+    const cleanType = typeof type === "string" ? type.trim() : "";
+    const cleanPlate = typeof plateNumber === "string" ? plateNumber.trim() : "";
+    const cleanBrand = typeof brand === "string" ? brand.trim() : "";
+    const cleanModel = typeof model === "string" ? model.trim() : "";
+    const cleanColor = typeof color === "string" ? color.trim() : "";
+    const cleanYear = year !== undefined && year !== null ? year.toString().trim() : "";
+
+    if (
+      !cleanType ||
+      !cleanPlate ||
+      !cleanBrand ||
+      !cleanModel ||
+      !cleanColor ||
+      cleanColor === "__other__" ||
+      !cleanYear
+    ) {
       return res.status(400).json({
         success: false,
         message: "All vehicle details (type, plateNumber, brand, model, color, year) are required",
       });
     }
 
-    const normalizedPlate = plateNumber.trim().toUpperCase();
+    const normalizedPlate = cleanPlate.toUpperCase();
 
     // Check if plateNumber already exists
     const existingVehicle = await db.vehicle.findUnique({
@@ -254,14 +273,43 @@ studentVehicleRoutes.patch("/:id", async (req, res, next) => {
     const { type, plateNumber, brand, model, color, year, photo } = req.body;
     const updateData: any = {};
 
-    if (type) updateData.type = type.trim();
-    if (brand) updateData.brand = brand.trim();
-    if (model) updateData.model = model.trim();
-    if (color) updateData.color = color.trim();
-    if (year) updateData.year = year.toString().trim();
+    if (type !== undefined) {
+      if (typeof type !== "string" || !type.trim()) {
+        return res.status(400).json({ success: false, message: "Vehicle type cannot be empty" });
+      }
+      updateData.type = type.trim();
+    }
+    if (brand !== undefined) {
+      if (typeof brand !== "string" || !brand.trim()) {
+        return res.status(400).json({ success: false, message: "Brand cannot be empty" });
+      }
+      updateData.brand = brand.trim();
+    }
+    if (model !== undefined) {
+      if (typeof model !== "string" || !model.trim()) {
+        return res.status(400).json({ success: false, message: "Model cannot be empty" });
+      }
+      updateData.model = model.trim();
+    }
+    if (color !== undefined) {
+      if (typeof color !== "string" || !color.trim() || color.trim() === "__other__") {
+        return res.status(400).json({ success: false, message: "Valid color is required" });
+      }
+      updateData.color = color.trim();
+    }
+    if (year !== undefined) {
+      const cleanYear = year !== null ? year.toString().trim() : "";
+      if (!cleanYear) {
+        return res.status(400).json({ success: false, message: "Year cannot be empty" });
+      }
+      updateData.year = cleanYear;
+    }
     if (photo !== undefined) updateData.photo = photo;
 
-    if (plateNumber) {
+    if (plateNumber !== undefined) {
+      if (typeof plateNumber !== "string" || !plateNumber.trim()) {
+        return res.status(400).json({ success: false, message: "Plate number cannot be empty" });
+      }
       const normalizedPlate = plateNumber.trim().toUpperCase();
       if (normalizedPlate !== vehicle.plateNumber) {
         const existing = await db.vehicle.findUnique({
@@ -867,6 +915,7 @@ adminVehicleRoutes.post("/:id/approve", async (req, res, next) => {
 
     const vehicle = await db.vehicle.findUnique({
       where: { id: vehicleId },
+      include: { user: { select: { email: true, firstName: true } } },
     });
 
     if (!vehicle) {
@@ -900,6 +949,18 @@ adminVehicleRoutes.post("/:id/approve", async (req, res, next) => {
       console.error("Failed to emit guard notification for approved vehicle:", notifErr);
     }
 
+    if (vehicle.user?.email) {
+      sendVehicleApprovalEmail(vehicle.user.email, vehicle.user.firstName, {
+        plateNumber: updatedVehicle.plateNumber,
+        brand: updatedVehicle.brand,
+        model: updatedVehicle.model,
+        type: updatedVehicle.type,
+        color: updatedVehicle.color,
+      }).catch((err: any) => {
+        console.error("Failed to send vehicle approval email:", err);
+      });
+    }
+
     return res.status(200).json({
       success: true,
       message: "Vehicle approved successfully",
@@ -928,6 +989,7 @@ adminVehicleRoutes.post("/:id/reject", async (req, res, next) => {
 
     const vehicle = await db.vehicle.findUnique({
       where: { id: vehicleId },
+      include: { user: { select: { email: true, firstName: true } } },
     });
 
     if (!vehicle) {
@@ -941,6 +1003,18 @@ adminVehicleRoutes.post("/:id/reject", async (req, res, next) => {
         rejectionReason: rejectionReason.trim(),
       },
     });
+
+    if (vehicle.user?.email) {
+      sendVehicleRejectionEmail(vehicle.user.email, vehicle.user.firstName, {
+        plateNumber: updatedVehicle.plateNumber,
+        brand: updatedVehicle.brand,
+        model: updatedVehicle.model,
+        type: updatedVehicle.type,
+        rejectionReason: rejectionReason.trim(),
+      }).catch((err: any) => {
+        console.error("Failed to send vehicle disapproval email:", err);
+      });
+    }
 
     return res.status(200).json({
       success: true,
@@ -967,6 +1041,7 @@ adminVehicleRoutes.patch("/:id/status", async (req, res, next) => {
 
     const vehicle = await db.vehicle.findUnique({
       where: { id: vehicleId },
+      include: { user: { select: { email: true, firstName: true } } },
     });
 
     if (!vehicle) {
@@ -1007,6 +1082,18 @@ adminVehicleRoutes.patch("/:id/status", async (req, res, next) => {
         });
       } catch (notifErr) {
         console.error("Failed to emit guard notification for approved vehicle:", notifErr);
+      }
+
+      if (vehicle.user?.email) {
+        sendVehicleApprovalEmail(vehicle.user.email, vehicle.user.firstName, {
+          plateNumber: updatedVehicle.plateNumber,
+          brand: updatedVehicle.brand,
+          model: updatedVehicle.model,
+          type: updatedVehicle.type,
+          color: updatedVehicle.color,
+        }).catch((err: any) => {
+          console.error("Failed to send vehicle approval email:", err);
+        });
       }
     }
 

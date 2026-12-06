@@ -5,6 +5,8 @@ import { requireAuth, requireRole } from "../middlewares/authMiddleware.js";
 import {
   sendAccountSuspensionEmail,
   sendAccountDeactivationEmail,
+  sendAccountReactivationEmail,
+  sendAppealReviewEmail,
 } from "../utils/email.js";
 
 // Helper to ensure all Philippine mobile numbers are normalized to 09XXXXXXXXX in the database
@@ -378,6 +380,17 @@ router.patch("/accounts/:id/status", async (req, res, next) => {
       ).catch((err: any) => {
         console.error("Failed to send suspension email:", err);
       });
+    } else if (
+      status === "Active" &&
+      ["Suspended", "Deactivated", "Inactive", "Locked"].includes(targetUser.accountStatus)
+    ) {
+      sendAccountReactivationEmail(
+        targetUser.email,
+        targetUser.firstName,
+        targetUser.accountStatus,
+      ).catch((err: any) => {
+        console.error("Failed to send reactivation email:", err);
+      });
     }
 
     return res.status(200).json({
@@ -489,6 +502,17 @@ router.post("/accounts/:id/set-status", async (req, res, next) => {
             req.body.reason ? String(req.body.reason).trim() : null,
           ).catch((err: any) => {
             console.error("Failed to send deactivation email:", err);
+          });
+        } else if (
+          status === "Active" &&
+          ["Suspended", "Deactivated", "Inactive", "Locked"].includes(targetUser.accountStatus)
+        ) {
+          sendAccountReactivationEmail(
+            targetUser.email,
+            targetUser.firstName,
+            targetUser.accountStatus,
+          ).catch((err: any) => {
+            console.error("Failed to send reactivation email:", err);
           });
         }
         return res.status(200).json({ success: true, account: updatedUser });
@@ -609,6 +633,17 @@ router.patch("/appeals/:id/review", async (req, res, next) => {
           suspendedUntil: null,
           suspensionReason: null,
         },
+      });
+    }
+
+    if (appeal.user?.email) {
+      sendAppealReviewEmail(appeal.user.email, appeal.user.firstName, {
+        referenceId: updatedAppeal.referenceId,
+        subject: updatedAppeal.subject,
+        decision: action as "Approved" | "Rejected",
+        reviewedAt: updatedAppeal.reviewedAt,
+      }).catch((err: any) => {
+        console.error("Failed to send appeal review email:", err);
       });
     }
 

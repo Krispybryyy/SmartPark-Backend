@@ -838,3 +838,452 @@ SmartPark - Quezon City University`;
     return false;
   }
 }
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function formatFormalEmailDate(dateInput?: Date | string | null): string {
+  const date = dateInput ? new Date(dateInput) : new Date();
+  const safeDate = isNaN(date.getTime()) ? new Date() : date;
+  return safeDate.toLocaleDateString("en-US", {
+    weekday: "long",
+    year: "numeric",
+    month: "long",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+async function deliverEmail(params: {
+  to: string;
+  subject: string;
+  text: string;
+  html: string;
+  devLog: string;
+  logLabel: string;
+}): Promise<boolean> {
+  if (!transporter) {
+    console.log(params.devLog);
+    return true;
+  }
+
+  try {
+    await transporter.sendMail({
+      from: process.env.SMTP_FROM || "SmartPark <noreply@smartpark.com>",
+      to: params.to,
+      subject: params.subject,
+      text: params.text,
+      html: params.html,
+      attachments: getLogoAttachment(),
+    });
+    console.log(`${params.logLabel} sent successfully to ${params.to}`);
+    return true;
+  } catch (error) {
+    console.error(`Failed to send ${params.logLabel}:`, error);
+    return false;
+  }
+}
+
+export interface VehicleEmailDetails {
+  plateNumber: string;
+  brand: string;
+  model: string;
+  type: string;
+  color?: string | null;
+}
+
+/**
+ * Send vehicle registration approval email to the vehicle owner
+ */
+export async function sendVehicleApprovalEmail(
+  email: string,
+  firstName: string,
+  details: VehicleEmailDetails,
+): Promise<boolean> {
+  const safeFirstName = escapeHtml(firstName || "Vehicle Owner");
+  const safePlate = escapeHtml(details.plateNumber);
+  const safeVehicle = escapeHtml(`${details.brand} ${details.model} (${details.type})`);
+  const safeColor = details.color ? escapeHtml(details.color) : null;
+
+  const htmlContent = buildEmailLayout(`
+    <h1 style="margin: 0 0 16px 0; font-size: 22px; font-weight: 700; color: #0f172a;">
+      Vehicle Registration Approved
+    </h1>
+    <p style="margin: 0 0 14px 0; font-size: 15px; line-height: 1.6; color: #334155;">
+      Hi ${safeFirstName},
+    </p>
+    <p style="margin: 0 0 22px 0; font-size: 14px; line-height: 1.6; color: #475569;">
+      Your vehicle (<strong style="color: #0f172a;">${safePlate}</strong>) is approved. Your QR Pass is now ready in <strong style="color: #0f172a;">SmartPark</strong> for campus gate entry.
+    </p>
+
+    <!-- Clean Summary Table -->
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border: 1px solid #e2e8f0; border-radius: 6px; margin-bottom: 24px; font-size: 14px;">
+      <tr>
+        <td style="padding: 12px 16px; background-color: #f8fafc; color: #64748b; font-weight: 600; width: 36%; border-bottom: 1px solid #e2e8f0;">Status</td>
+        <td style="padding: 12px 16px; color: #15803d; font-weight: 700; border-bottom: 1px solid #e2e8f0;">Approved</td>
+      </tr>
+      <tr>
+        <td style="padding: 12px 16px; background-color: #f8fafc; color: #64748b; font-weight: 600; border-bottom: 1px solid #e2e8f0;">Plate Number</td>
+        <td style="padding: 12px 16px; color: #0053CC; font-weight: 700; border-bottom: 1px solid #e2e8f0;">${safePlate}</td>
+      </tr>
+      <tr>
+        <td style="padding: 12px 16px; background-color: #f8fafc; color: #64748b; font-weight: 600; ${safeColor ? "border-bottom: 1px solid #e2e8f0;" : ""}">Vehicle</td>
+        <td style="padding: 12px 16px; color: #0f172a; ${safeColor ? "border-bottom: 1px solid #e2e8f0;" : ""}">${safeVehicle}</td>
+      </tr>
+      ${
+        safeColor
+          ? `<tr>
+              <td style="padding: 12px 16px; background-color: #f8fafc; color: #64748b; font-weight: 600;">Color</td>
+              <td style="padding: 12px 16px; color: #0f172a;">${safeColor}</td>
+            </tr>`
+          : ""
+      }
+    </table>
+
+    <p style="margin: 0 0 10px 0; font-size: 14px; font-weight: 600; color: #0f172a;">
+      Next steps:
+    </p>
+    <ul style="margin: 0 0 22px 0; padding-left: 20px; font-size: 14px; color: #475569; line-height: 1.65;">
+      <li style="margin-bottom: 4px;">Open the SmartPark portal and go to <strong style="color: #0f172a;">My Vehicles</strong> to view or save your QR Pass.</li>
+      <li style="margin-bottom: 4px;">Present your QR Pass to the security guard at the campus gate during entry and exit.</li>
+      <li>Ensure your vehicle registration details remain accurate and up to date.</li>
+    </ul>
+
+    <p style="margin: 0 0 24px 0; font-size: 14px; line-height: 1.6; color: #475569;">
+      Thank you for registering with the <strong style="color: #0f172a;">Quezon City University SmartPark</strong> system.
+    </p>
+  `);
+
+  const textContent = `Vehicle Registration Approved - SmartPark
+
+Hi ${firstName || "Vehicle Owner"},
+
+Your vehicle (${details.plateNumber}) is approved. Your QR Pass is now ready in SmartPark for campus gate entry.
+
+Vehicle Details:
+- Status: Approved
+- Plate Number: ${details.plateNumber}
+- Vehicle: ${details.brand} ${details.model} (${details.type})${details.color ? `\n- Color: ${details.color}` : ""}
+
+Next steps:
+- Open the SmartPark portal and go to My Vehicles to view or save your QR Pass.
+- Present your QR Pass to the security guard at the campus gate during entry and exit.
+- Ensure your vehicle registration details remain accurate and up to date.
+
+SmartPark - Quezon City University`;
+
+  return deliverEmail({
+    to: email,
+    subject: `Vehicle Registration Approved (${details.plateNumber}) - SmartPark`,
+    text: textContent,
+    html: htmlContent,
+    devLog: `[DEV MODE] Vehicle approval email for ${email}: Plate ${details.plateNumber}`,
+    logLabel: "Vehicle approval email",
+  });
+}
+
+export interface VehicleRejectionEmailDetails extends VehicleEmailDetails {
+  rejectionReason: string;
+}
+
+/**
+ * Send vehicle registration disapproval email to the vehicle owner
+ */
+export async function sendVehicleRejectionEmail(
+  email: string,
+  firstName: string,
+  details: VehicleRejectionEmailDetails,
+): Promise<boolean> {
+  const safeFirstName = escapeHtml(firstName || "Vehicle Owner");
+  const safePlate = escapeHtml(details.plateNumber);
+  const safeVehicle = escapeHtml(`${details.brand} ${details.model} (${details.type})`);
+  const safeReason = escapeHtml(details.rejectionReason);
+
+  const htmlContent = buildEmailLayout(`
+    <h1 style="margin: 0 0 16px 0; font-size: 22px; font-weight: 700; color: #0f172a;">
+      Vehicle Registration Disapproved
+    </h1>
+    <p style="margin: 0 0 14px 0; font-size: 15px; line-height: 1.6; color: #334155;">
+      Hi ${safeFirstName},
+    </p>
+    <p style="margin: 0 0 22px 0; font-size: 14px; line-height: 1.6; color: #475569;">
+      Thank you for submitting your vehicle registration to <strong style="color: #0f172a;">SmartPark</strong>. After reviewing your submission, the campus administration could not approve it at this time. Below are the review details:
+    </p>
+
+    <!-- Clean Summary Table -->
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border: 1px solid #e2e8f0; border-radius: 6px; margin-bottom: 24px; font-size: 14px;">
+      <tr>
+        <td style="padding: 12px 16px; background-color: #f8fafc; color: #64748b; font-weight: 600; width: 36%; border-bottom: 1px solid #e2e8f0;">Status</td>
+        <td style="padding: 12px 16px; color: #b91c1c; font-weight: 700; border-bottom: 1px solid #e2e8f0;">Disapproved</td>
+      </tr>
+      <tr>
+        <td style="padding: 12px 16px; background-color: #f8fafc; color: #64748b; font-weight: 600; border-bottom: 1px solid #e2e8f0;">Plate Number</td>
+        <td style="padding: 12px 16px; color: #0f172a; font-weight: 700; border-bottom: 1px solid #e2e8f0;">${safePlate}</td>
+      </tr>
+      <tr>
+        <td style="padding: 12px 16px; background-color: #f8fafc; color: #64748b; font-weight: 600; border-bottom: 1px solid #e2e8f0;">Vehicle</td>
+        <td style="padding: 12px 16px; color: #0f172a; border-bottom: 1px solid #e2e8f0;">${safeVehicle}</td>
+      </tr>
+      <tr>
+        <td style="padding: 12px 16px; background-color: #f8fafc; color: #64748b; font-weight: 600; vertical-align: top;">Reason</td>
+        <td style="padding: 12px 16px; color: #0f172a; line-height: 1.5;">${safeReason}</td>
+      </tr>
+    </table>
+
+    <p style="margin: 0 0 10px 0; font-size: 14px; font-weight: 600; color: #0f172a;">
+      What you can do next:
+    </p>
+    <ul style="margin: 0 0 22px 0; padding-left: 20px; font-size: 14px; color: #475569; line-height: 1.65;">
+      <li style="margin-bottom: 4px;">Review the disapproval reason above and prepare the corrected details or supporting photo.</li>
+      <li style="margin-bottom: 4px;">Update or resubmit your registration under <strong style="color: #0f172a;">My Vehicles</strong> in the SmartPark portal.</li>
+      <li>For further clarification, please contact the <strong style="color: #0f172a;">Campus Security or Administration Office</strong>.</li>
+    </ul>
+
+    <p style="margin: 0 0 24px 0; font-size: 14px; line-height: 1.6; color: #475569;">
+      Thank you for helping keep Quezon City University parking records accurate.
+    </p>
+  `);
+
+  const textContent = `Vehicle Registration Disapproved - SmartPark
+
+Hi ${firstName || "Vehicle Owner"},
+
+Thank you for submitting your vehicle registration to SmartPark. After reviewing your submission, the campus administration could not approve it at this time.
+
+Review Details:
+- Status: Disapproved
+- Plate Number: ${details.plateNumber}
+- Vehicle: ${details.brand} ${details.model} (${details.type})
+- Reason: ${details.rejectionReason}
+
+What you can do next:
+- Review the disapproval reason above and prepare the corrected details or supporting photo.
+- Update or resubmit your registration under My Vehicles in the SmartPark portal.
+- For further clarification, please contact the Campus Security or Administration Office.
+
+SmartPark - Quezon City University`;
+
+  return deliverEmail({
+    to: email,
+    subject: `Vehicle Registration Disapproved (${details.plateNumber}) - SmartPark`,
+    text: textContent,
+    html: htmlContent,
+    devLog: `[DEV MODE] Vehicle disapproval email for ${email}: Plate ${details.plateNumber}, Reason: ${details.rejectionReason}`,
+    logLabel: "Vehicle disapproval email",
+  });
+}
+
+export interface AppealReviewEmailDetails {
+  referenceId: string;
+  subject: string;
+  decision: "Approved" | "Rejected";
+  reviewedAt?: Date | string | null;
+}
+
+/**
+ * Send suspension appeal review outcome email (Approved or Rejected)
+ */
+export async function sendAppealReviewEmail(
+  email: string,
+  firstName: string,
+  details: AppealReviewEmailDetails,
+): Promise<boolean> {
+  const isApproved = details.decision === "Approved";
+  const formattedReviewDate = formatFormalEmailDate(details.reviewedAt);
+  const safeFirstName = escapeHtml(firstName || "User");
+  const safeRef = escapeHtml(details.referenceId);
+  const safeSubject = escapeHtml(details.subject);
+
+  const heading = isApproved
+    ? "Suspension Appeal Approved"
+    : "Suspension Appeal Disapproved";
+
+  const introText = isApproved
+    ? `Your suspension appeal (<strong style="color: #0f172a;">${safeRef}</strong>) has been reviewed and approved by the campus administration. Your account suspension has been lifted and your SmartPark access is now active.`
+    : `Your suspension appeal (<strong style="color: #0f172a;">${safeRef}</strong>) has been reviewed by the campus administration and could not be approved at this time.`;
+
+  const statusColor = isApproved ? "#15803d" : "#b91c1c";
+  const statusLabel = isApproved ? "Approved (Suspension Lifted)" : "Disapproved";
+
+  const bulletsHtml = isApproved
+    ? `
+      <li style="margin-bottom: 4px;">Portal login access has been restored with your existing credentials.</li>
+      <li style="margin-bottom: 4px;">Campus parking privileges for approved vehicles under your account are active again.</li>
+      <li>Please continue observing Quezon City University parking guidelines.</li>
+    `
+    : `
+      <li style="margin-bottom: 4px;">Your current account suspension remains active until its scheduled end date or further administrative review.</li>
+      <li style="margin-bottom: 4px;">Portal login and campus parking privileges remain temporarily suspended during this period.</li>
+      <li>If you have additional supporting documents, please visit the <strong style="color: #0f172a;">Campus Security and Administration Office</strong>.</li>
+    `;
+
+  const htmlContent = buildEmailLayout(`
+    <h1 style="margin: 0 0 16px 0; font-size: 22px; font-weight: 700; color: #0f172a;">
+      ${heading}
+    </h1>
+    <p style="margin: 0 0 14px 0; font-size: 15px; line-height: 1.6; color: #334155;">
+      Hi ${safeFirstName},
+    </p>
+    <p style="margin: 0 0 22px 0; font-size: 14px; line-height: 1.6; color: #475569;">
+      ${introText}
+    </p>
+
+    <!-- Clean Summary Table -->
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border: 1px solid #e2e8f0; border-radius: 6px; margin-bottom: 24px; font-size: 14px;">
+      <tr>
+        <td style="padding: 12px 16px; background-color: #f8fafc; color: #64748b; font-weight: 600; width: 36%; border-bottom: 1px solid #e2e8f0;">Reference ID</td>
+        <td style="padding: 12px 16px; color: #0053CC; font-weight: 700; border-bottom: 1px solid #e2e8f0;">${safeRef}</td>
+      </tr>
+      <tr>
+        <td style="padding: 12px 16px; background-color: #f8fafc; color: #64748b; font-weight: 600; border-bottom: 1px solid #e2e8f0;">Subject</td>
+        <td style="padding: 12px 16px; color: #0f172a; border-bottom: 1px solid #e2e8f0;">${safeSubject}</td>
+      </tr>
+      <tr>
+        <td style="padding: 12px 16px; background-color: #f8fafc; color: #64748b; font-weight: 600; border-bottom: 1px solid #e2e8f0;">Decision</td>
+        <td style="padding: 12px 16px; color: ${statusColor}; font-weight: 700; border-bottom: 1px solid #e2e8f0;">${statusLabel}</td>
+      </tr>
+      <tr>
+        <td style="padding: 12px 16px; background-color: #f8fafc; color: #64748b; font-weight: 600;">Date Reviewed</td>
+        <td style="padding: 12px 16px; color: #0f172a;">${formattedReviewDate}</td>
+      </tr>
+    </table>
+
+    <p style="margin: 0 0 10px 0; font-size: 14px; font-weight: 600; color: #0f172a;">
+      What this means for your account:
+    </p>
+    <ul style="margin: 0 0 22px 0; padding-left: 20px; font-size: 14px; color: #475569; line-height: 1.65;">
+      ${bulletsHtml}
+    </ul>
+
+    <p style="margin: 0 0 24px 0; font-size: 14px; line-height: 1.6; color: #475569;">
+      For any inquiries regarding this decision, please contact the <strong style="color: #0f172a;">Quezon City University SmartPark Administration Office</strong>.
+    </p>
+  `);
+
+  const textContent = `${heading} - SmartPark
+
+Hi ${firstName || "User"},
+
+${
+  isApproved
+    ? `Your suspension appeal (${details.referenceId}) has been approved by the campus administration. Your account suspension has been lifted and your SmartPark access is now active.`
+    : `Your suspension appeal (${details.referenceId}) has been reviewed by the campus administration and could not be approved at this time.`
+}
+
+Appeal Details:
+- Reference ID: ${details.referenceId}
+- Subject: ${details.subject}
+- Decision: ${statusLabel}
+- Date Reviewed: ${formattedReviewDate}
+
+${
+  isApproved
+    ? `What this means:
+- Portal login access has been restored with your existing credentials.
+- Campus parking privileges for approved vehicles under your account are active again.
+- Please continue observing Quezon City University parking guidelines.`
+    : `What this means:
+- Your current account suspension remains active until its scheduled end date or further administrative review.
+- Portal login and campus parking privileges remain temporarily suspended during this period.
+- If you have additional supporting documents, please visit the Campus Security and Administration Office.`
+}
+
+SmartPark - Quezon City University`;
+
+  return deliverEmail({
+    to: email,
+    subject: `${heading} (${details.referenceId}) - SmartPark`,
+    text: textContent,
+    html: htmlContent,
+    devLog: `[DEV MODE] Appeal review email for ${email} (${details.referenceId}): ${details.decision}`,
+    logLabel: "Appeal review email",
+  });
+}
+
+/**
+ * Send account reactivation notification email when an admin sets a previously restricted account back to Active
+ */
+export async function sendAccountReactivationEmail(
+  email: string,
+  firstName: string,
+  previousStatus?: string | null,
+): Promise<boolean> {
+  const effectiveDateStr = formatFormalEmailDate();
+  const safeFirstName = escapeHtml(firstName || "User");
+  const safePrevStatus = previousStatus ? escapeHtml(previousStatus) : null;
+
+  const htmlContent = buildEmailLayout(`
+    <h1 style="margin: 0 0 16px 0; font-size: 22px; font-weight: 700; color: #0f172a;">
+      Notice of Account Reactivation
+    </h1>
+    <p style="margin: 0 0 14px 0; font-size: 15px; line-height: 1.6; color: #334155;">
+      Hi ${safeFirstName},
+    </p>
+    <p style="margin: 0 0 22px 0; font-size: 14px; line-height: 1.6; color: #475569;">
+      Please be informed that your <strong style="color: #0f172a;">SmartPark</strong> account has been reactivated by the campus administration. Below are the details of this update:
+    </p>
+
+    <!-- Clean Summary Table -->
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border: 1px solid #e2e8f0; border-radius: 6px; margin-bottom: 24px; font-size: 14px;">
+      <tr>
+        <td style="padding: 12px 16px; background-color: #f8fafc; color: #64748b; font-weight: 600; width: 36%; border-bottom: 1px solid #e2e8f0;">Status</td>
+        <td style="padding: 12px 16px; color: #15803d; font-weight: 700; border-bottom: 1px solid #e2e8f0;">Active</td>
+      </tr>
+      ${
+        safePrevStatus
+          ? `<tr>
+              <td style="padding: 12px 16px; background-color: #f8fafc; color: #64748b; font-weight: 600; border-bottom: 1px solid #e2e8f0;">Previous Status</td>
+              <td style="padding: 12px 16px; color: #0f172a; border-bottom: 1px solid #e2e8f0;">${safePrevStatus}</td>
+            </tr>`
+          : ""
+      }
+      <tr>
+        <td style="padding: 12px 16px; background-color: #f8fafc; color: #64748b; font-weight: 600;">Effective Date</td>
+        <td style="padding: 12px 16px; color: #0f172a;">${effectiveDateStr}</td>
+      </tr>
+    </table>
+
+    <p style="margin: 0 0 10px 0; font-size: 14px; font-weight: 600; color: #0f172a;">
+      What this means for your account:
+    </p>
+    <ul style="margin: 0 0 22px 0; padding-left: 20px; font-size: 14px; color: #475569; line-height: 1.65;">
+      <li style="margin-bottom: 4px;">Portal login access is now restored.</li>
+      <li style="margin-bottom: 4px;">Approved vehicle QR passes linked to your account may be used at the campus gate.</li>
+      <li>Please continue following Quezon City University parking rules and regulations.</li>
+    </ul>
+
+    <p style="margin: 0 0 24px 0; font-size: 14px; line-height: 1.6; color: #475569;">
+      If you have any questions, please contact the <strong style="color: #0f172a;">Quezon City University SmartPark Administration Office</strong>.
+    </p>
+  `);
+
+  const textContent = `Notice of Account Reactivation - SmartPark
+
+Hi ${firstName || "User"},
+
+Please be informed that your SmartPark account has been reactivated by the campus administration on ${effectiveDateStr}.
+${previousStatus ? `\nPrevious Status: ${previousStatus}` : ""}
+
+What this means:
+- Portal login access is now restored.
+- Approved vehicle QR passes linked to your account may be used at the campus gate.
+- Please continue following Quezon City University parking rules and regulations.
+
+SmartPark - Quezon City University`;
+
+  return deliverEmail({
+    to: email,
+    subject: "Notice of Account Reactivation - SmartPark",
+    text: textContent,
+    html: htmlContent,
+    devLog: `[DEV MODE] Account reactivation email for ${email} (from ${previousStatus || "Restricted"})`,
+    logLabel: "Account reactivation email",
+  });
+}

@@ -625,7 +625,7 @@ publicIncidentRoutes.post("/", async (req, res, next) => {
       return res.status(401).json({ success: false, message: "User not authenticated" });
     }
 
-    const { vehicleType, color, model, plateNumber, reportType, description, evidenceImage } = req.body;
+    const { vehicleType, brand, color, model, plateNumber, reportType, description, evidenceImage } = req.body;
 
     if (!vehicleType || !plateNumber || !reportType) {
       return res.status(400).json({
@@ -633,6 +633,12 @@ publicIncidentRoutes.post("/", async (req, res, next) => {
         message: "Vehicle type, plate number, and report type are required.",
       });
     }
+
+    const cleanBrand = typeof brand === "string" ? brand.trim() : "";
+    const cleanModel = typeof model === "string" ? model.trim() : "";
+    const combinedModel = cleanBrand && cleanModel && !cleanModel.toLowerCase().startsWith(cleanBrand.toLowerCase())
+      ? `${cleanBrand} ${cleanModel}`
+      : cleanModel || cleanBrand || "--";
 
     const reporter = await db.user.findUnique({
       where: { id: userId },
@@ -665,7 +671,7 @@ publicIncidentRoutes.post("/", async (req, res, next) => {
             reporterPhone: reporter?.phone || null,
             vehicleType,
             color: color || "--",
-            model: model || "--",
+            model: combinedModel,
             plateNumber: plateNumber.trim().toUpperCase(),
             reportType,
             description: description?.trim() || "No additional description provided.",

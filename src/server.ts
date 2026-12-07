@@ -111,5 +111,6 @@ if (isDirectExecution && process.env.NODE_ENV !== "test") {
 }
 
 export { startServer };
+export default app;
 
 

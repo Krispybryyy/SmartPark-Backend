@@ -28,16 +28,21 @@ const createTransporter = () => {
 
 const transporter = createTransporter();
 
-// Resolve logo path for CID attachment
-const LOGO_PATH = path.resolve(
-  "C:/Users/Andrea Marcelo/SmartPark/SmartPark-Frontend/src/assets/smartpark-logo.svg",
-);
+// Resolve logo path for CID attachment (works both locally and in deployed backend repo)
+const DEFAULT_LOGO_PATH = path.resolve(process.cwd(), "assets/smartpark-logo.png");
+const LOGO_CANDIDATES = [
+  DEFAULT_LOGO_PATH,
+  path.resolve(process.cwd(), "../SmartPark-Frontend/src/assets/smartpark-logo.png"),
+];
+const LOGO_PATH =
+  LOGO_CANDIDATES.find((candidate) => fs.existsSync(candidate)) ??
+  DEFAULT_LOGO_PATH;
 
 function getLogoAttachment() {
   if (fs.existsSync(LOGO_PATH)) {
     return [
       {
-        filename: "smartpark-logo.svg",
+        filename: "smartpark-logo.png",
         path: LOGO_PATH,
         cid: "smartpark-logo",
       },
@@ -909,7 +914,9 @@ export async function sendVehicleApprovalEmail(
 ): Promise<boolean> {
   const safeFirstName = escapeHtml(firstName || "Vehicle Owner");
   const safePlate = escapeHtml(details.plateNumber);
-  const safeVehicle = escapeHtml(`${details.brand} ${details.model} (${details.type})`);
+  const safeVehicle = escapeHtml(
+    `${details.brand} ${details.model} (${details.type})`,
+  );
   const safeColor = details.color ? escapeHtml(details.color) : null;
 
   const htmlContent = buildEmailLayout(`
@@ -1003,7 +1010,9 @@ export async function sendVehicleRejectionEmail(
 ): Promise<boolean> {
   const safeFirstName = escapeHtml(firstName || "Vehicle Owner");
   const safePlate = escapeHtml(details.plateNumber);
-  const safeVehicle = escapeHtml(`${details.brand} ${details.model} (${details.type})`);
+  const safeVehicle = escapeHtml(
+    `${details.brand} ${details.model} (${details.type})`,
+  );
   const safeReason = escapeHtml(details.rejectionReason);
 
   const htmlContent = buildEmailLayout(`
@@ -1110,7 +1119,9 @@ export async function sendAppealReviewEmail(
     : `Your suspension appeal (<strong style="color: #0f172a;">${safeRef}</strong>) has been reviewed by the campus administration and could not be approved at this time.`;
 
   const statusColor = isApproved ? "#15803d" : "#b91c1c";
-  const statusLabel = isApproved ? "Approved (Suspension Lifted)" : "Disapproved";
+  const statusLabel = isApproved
+    ? "Approved (Suspension Lifted)"
+    : "Disapproved";
 
   const bulletsHtml = isApproved
     ? `

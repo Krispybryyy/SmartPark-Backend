@@ -199,9 +199,7 @@ adminIncidentRoutes.get("/", async (req, res, next) => {
         reportType: inc.reportType,
         status: inc.status,
         desc: inc.description,
-        evidenceImg:
-          inc.evidenceImage ||
-          "https://images.unsplash.com/photo-1549317661-bd32c8ce0db2?w=600&auto=format&fit=crop&q=60",
+        evidenceImg: inc.evidenceImage || null,
         submitted: submittedFormatted,
         action: inc.status === "Pending" || inc.status === "Unidentified" ? "Review" : "View",
         rejectionReason: inc.rejectionReason,
@@ -361,9 +359,7 @@ adminIncidentRoutes.get("/:id", async (req, res, next) => {
         reportType: incident.reportType,
         status: incident.status,
         desc: incident.description,
-        evidenceImg:
-          incident.evidenceImage ||
-          "https://images.unsplash.com/photo-1502877338535-766e1452684a?w=600&auto=format&fit=crop&q=60",
+        evidenceImg: incident.evidenceImage || null,
         submitted: submittedFormatted,
         rejectionReason: incident.rejectionReason,
         reviewedBy: incident.reviewedBy,

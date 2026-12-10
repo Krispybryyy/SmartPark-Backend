@@ -19,29 +19,18 @@ import {
 } from "../validations/guardValidation.js";
 import { getGateVehiclesOptimized } from "../utils/queryOptimization.js";
 import { getRoleNotificationCriteria } from "./notificationRoutes.js";
+import {
+  formatManilaTimeOnly as formatTimeOnly,
+  formatManilaDateTime as formatHistoryDate,
+  getManilaDateKey,
+  getManilaStartOfToday,
+  getManilaDayRange,
+} from "../utils/manilaTime.js";
 
 export const guardRoutes = Router();
 
 // Allow Guards, Admins, and Super Admins to access Guard monitoring endpoints
 guardRoutes.use(requireAuth, requireRole("GUARD", "ADMIN", "SUPER_ADMIN"));
-
-function formatTimeOnly(date: Date): string {
-  return date.toLocaleTimeString("en-US", {
-    hour: "numeric",
-    minute: "2-digit",
-    hour12: true,
-  });
-}
-
-function formatHistoryDate(date: Date): string {
-  return date.toLocaleDateString("en-US", {
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-    hour12: true,
-  });
-}
 
 function formatDuration(start: Date, end: Date): string {
   const diffMs = Math.max(0, end.getTime() - start.getTime());
@@ -98,8 +87,7 @@ function buildMonitoringWhere(
 
   // 2. Date filtering at the database level
   if (date && /^\d{4}-\d{2}-\d{2}$/.test(date)) {
-    const startOfDay = new Date(`${date}T00:00:00.000Z`);
-    const endOfDay = new Date(`${date}T23:59:59.999Z`);
+    const { startOfDay, endOfDay } = getManilaDayRange(date);
 
     // If we have an existing OR condition (from tab === "inside"), wrap it properly
     if (where.OR && tab === "inside") {
@@ -206,19 +194,20 @@ guardRoutes.get(
       const where = buildMonitoringWhere(tab, search, vehicleType, date);
 
       // 1. Get metrics using simple Prisma queries instead of raw SQL
+      const startOfToday = getManilaStartOfToday();
       const [todayEntriesCount, todayExitsCount, currentlyInsideCount, total] =
         await Promise.all([
           db.parkingLog.count({
             where: {
               entryTime: {
-                gte: new Date(new Date().toDateString()),
+                gte: startOfToday,
               },
             },
           }),
           db.parkingLog.count({
             where: {
               exitTime: {
-                gte: new Date(new Date().toDateString()),
+                gte: startOfToday,
               },
             },
           }),
@@ -279,7 +268,7 @@ guardRoutes.get(
               vehicleType: vType,
               action: "EXIT" as const,
               timeOrDate: formatHistoryDate(exitDate),
-              rawDate: exitDate.toISOString().split("T")[0],
+              rawDate: getManilaDateKey(exitDate),
               timestamp: exitDate.getTime(),
               result: "GRANTED" as const,
             });
@@ -292,7 +281,7 @@ guardRoutes.get(
             vehicleType: vType,
             action: "ENTRY" as const,
             timeOrDate: formatHistoryDate(entryDate),
-            rawDate: entryDate.toISOString().split("T")[0],
+            rawDate: getManilaDateKey(entryDate),
             timestamp: entryDate.getTime(),
             result: "GRANTED" as const,
           });
@@ -317,7 +306,7 @@ guardRoutes.get(
               plate,
               vehicleType: vType,
               timeOrDate: exitDate ? formatTimeOnly(exitDate) : "--",
-              rawDate: exitDate ? exitDate.toISOString().split("T")[0] : "",
+              rawDate: exitDate ? getManilaDateKey(exitDate) : "",
               duration:
                 log.duration ||
                 (exitDate ? formatDuration(entryDate, exitDate) : "--"),
@@ -332,7 +321,7 @@ guardRoutes.get(
             plate,
             vehicleType: vType,
             timeOrDate: formatTimeOnly(entryDate),
-            rawDate: entryDate.toISOString().split("T")[0],
+            rawDate: getManilaDateKey(entryDate),
             registrationSource:
               log.vehicle?.registrationSource?.toLowerCase() === "gate"
                 ? "Gate registration"
@@ -550,7 +539,7 @@ guardRoutes.get(
 
       // Prepend UTF-8 BOM (\uFEFF) for native Excel compatibility
       const csvContent = "\uFEFF" + headers.join(",") + "\n" + rows.join("\n");
-      const filename = `GateMonitoring_${tab}_${new Date().toISOString().slice(0, 10)}.csv`;
+      const filename = `GateMonitoring_${tab}_${getManilaDateKey()}.csv`;
 
       res.setHeader("Content-Type", "text/csv; charset=utf-8");
       res.setHeader(
@@ -573,12 +562,7 @@ guardRoutes.get(
   guardGeneralRateLimiter,
   async (req, res, next) => {
     try {
-      const now = new Date();
-      const startOfToday = new Date(
-        now.getFullYear(),
-        now.getMonth(),
-        now.getDate(),
-      );
+      const startOfToday = getManilaStartOfToday();
 
         const guardCriteria = getRoleNotificationCriteria("GUARD");
         const [parkingStats, unreadNotifications, setting] = await Promise.all([

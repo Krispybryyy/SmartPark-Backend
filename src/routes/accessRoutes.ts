@@ -1,24 +1,15 @@
 import { Router } from "express";
 import { db } from "../prisma/db.js";
 import { requireAuth, requireRole } from "../middlewares/authMiddleware.js";
+import {
+  formatManilaDateTime as formatDateTime,
+  formatManilaDateLabel,
+  getManilaStartOfToday,
+} from "../utils/manilaTime.js";
 
 export const adminAccessRoutes = Router();
 
 adminAccessRoutes.use(requireAuth, requireRole("ADMIN", "SUPER_ADMIN", "GUARD"));
-
-/**
- * Helper to format date & time nicely (e.g. "Nov 17, 7:42 AM")
- */
-function formatDateTime(date: Date | null): string {
-  if (!date) return "--";
-  return date.toLocaleDateString("en-US", {
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-    hour12: true,
-  });
-}
 
 /**
  * 1. GET /api/admin/access/records
@@ -32,8 +23,7 @@ adminAccessRoutes.get("/records", async (req, res, next) => {
     const limit = parseInt(req.query.limit as string, 10) || 10;
     const skip = (page - 1) * limit;
 
-    const now = new Date();
-    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const startOfToday = getManilaStartOfToday();
 
     // Calculate real-time metrics for today
     const [todayEntries, todayExits, currentlyInside] = await Promise.all([
@@ -258,18 +248,13 @@ adminAccessRoutes.get("/history", async (req, res, next) => {
     // Compute unique date labels for dropdown
     const availableDatesSet = new Set<string>();
     events.forEach((ev) => {
-      const dateLabel = ev.rawDate.toLocaleDateString("en-US", {
-        month: "short",
-        day: "numeric",
-        year: "numeric",
-      });
-      availableDatesSet.add(dateLabel);
+      availableDatesSet.add(formatManilaDateLabel(ev.rawDate));
     });
     const availableDates = ["All Dates", "Today", "Yesterday", "Last 7 days", ...Array.from(availableDatesSet)];
 
     // Date range filtering helper
     const now = new Date();
-    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const startOfToday = getManilaStartOfToday(now);
     const startOfYesterday = new Date(startOfToday.getTime() - 24 * 60 * 60 * 1000);
     const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
 
@@ -292,11 +277,7 @@ adminAccessRoutes.get("/history", async (req, res, next) => {
       } else if (dateRange === "Last 7 days") {
         if (ev.rawDate < sevenDaysAgo) return false;
       } else if (dateRange !== "All" && dateRange !== "All Dates") {
-        const evDateLabel = ev.rawDate.toLocaleDateString("en-US", {
-          month: "short",
-          day: "numeric",
-          year: "numeric",
-        });
+        const evDateLabel = formatManilaDateLabel(ev.rawDate);
         if (evDateLabel !== dateRange && !ev.dateTime.includes(dateRange)) {
           return false;
         }
